@@ -1,0 +1,2482 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTSS — 防災総合支援システム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<style>
+:root {
+  --bg-base: #080e1a;
+  --bg-surface: #0d1424;
+  --bg-card: rgba(15,23,42,0.85);
+  --bg-card-solid: #0f1729;
+  --border: rgba(100,116,139,0.15);
+  --border-bright: rgba(100,116,139,0.35);
+  --text-primary: #e2e8f0;
+  --text-secondary: #94a3b8;
+  --text-muted: #475569;
+  --red: #ef4444;
+  --red-dim: rgba(239,68,68,0.12);
+  --red-glow: rgba(239,68,68,0.35);
+  --amber: #f59e0b;
+  --amber-dim: rgba(245,158,11,0.12);
+  --amber-glow: rgba(245,158,11,0.35);
+  --green: #22c55e;
+  --green-dim: rgba(34,197,94,0.12);
+  --green-glow: rgba(34,197,94,0.35);
+  --blue: #3b82f6;
+  --blue-dim: rgba(59,130,246,0.12);
+  --blue-glow: rgba(59,130,246,0.35);
+  --cyan: #06b6d4;
+  --purple: #a855f7;
+  --font: 'Noto Sans JP', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --header-h: 64px;
+  --nav-h: 52px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0 !important; }
+
+/* 丸が必要な純粋な「円形」要素だけ例外 */
+.pulse-dot,
+.pulse-dot::after,
+.chrono-dot,
+.supply-dot,
+.legend-dot,
+.donut-bg,
+.donut-hole { border-radius: 50% !important; }
+
+body {
+  font-family: var(--font);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  min-height: 100vh;
+  overflow-x: hidden;
+  position: relative;
+}
+
+/* scan line overlay */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,0,0,0.04) 3px, rgba(0,0,0,0.04) 4px);
+  pointer-events: none;
+  z-index: 9000;
+}
+
+/* ─── HEADER ─── */
+#header {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: var(--header-h);
+  background: linear-gradient(180deg, #07111f 0%, #0d1424 100%);
+  border-bottom: 1px solid rgba(59,130,246,0.25);
+  box-shadow: 0 0 40px rgba(59,130,246,0.08);
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  gap: 24px;
+  z-index: 1000;
+}
+
+.header-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.logo-hex {
+  width: 36px;
+  height: 36px;
+  position: relative;
+}
+
+.logo-text {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #e2e8f0;
+  line-height: 1;
+}
+
+.logo-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  letter-spacing: 0.12em;
+  font-weight: 400;
+  margin-top: 2px;
+}
+
+.header-divider {
+  width: 1px;
+  height: 32px;
+  background: var(--border-bright);
+  flex-shrink: 0;
+}
+
+.alert-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border: 1px solid;
+  transition: all 0.5s ease;
+  flex-shrink: 0;
+}
+
+.alert-badge.level-normal {
+  color: var(--green);
+  background: var(--green-dim);
+  border-color: rgba(34,197,94,0.4);
+  box-shadow: 0 0 20px var(--green-glow);
+}
+
+.alert-badge.level-warning {
+  color: var(--amber);
+  background: var(--amber-dim);
+  border-color: rgba(245,158,11,0.4);
+  box-shadow: 0 0 20px var(--amber-glow);
+  animation: pulseAmber 2.5s ease-in-out infinite;
+}
+
+.alert-badge.level-emergency {
+  color: var(--red);
+  background: var(--red-dim);
+  border-color: rgba(239,68,68,0.4);
+  box-shadow: 0 0 25px var(--red-glow);
+  animation: pulseRed 1.5s ease-in-out infinite;
+}
+
+@keyframes pulseAmber {
+  0%,100% { box-shadow: 0 0 20px var(--amber-glow); }
+  50% { box-shadow: 0 0 40px rgba(245,158,11,0.6); }
+}
+@keyframes pulseRed {
+  0%,100% { box-shadow: 0 0 25px var(--red-glow); }
+  50% { box-shadow: 0 0 50px rgba(239,68,68,0.7); }
+}
+
+.pulse-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  position: relative;
+  flex-shrink: 0;
+}
+.pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  animation: dotPulse 2s ease-out infinite;
+}
+.level-normal .pulse-dot { background: var(--green); }
+.level-normal .pulse-dot::after { border: 1px solid var(--green); }
+.level-warning .pulse-dot { background: var(--amber); }
+.level-warning .pulse-dot::after { border: 1px solid var(--amber); }
+.level-emergency .pulse-dot { background: var(--red); }
+.level-emergency .pulse-dot::after { border: 1px solid var(--red); }
+@keyframes dotPulse {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+
+.header-meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.system-time {
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--cyan);
+  letter-spacing: 0.05em;
+}
+
+.live-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--red);
+  letter-spacing: 0.1em;
+}
+.live-badge::before {
+  content: '';
+  width: 6px; height: 6px;
+  background: var(--red);
+  border-radius: 50%;
+  animation: blink 1s step-end infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+.watahiki-tag {
+  font-size: 11px;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 4px;
+  letter-spacing: 0.05em;
+}
+
+/* ─── NAVIGATION ─── */
+#nav {
+  position: fixed;
+  top: var(--header-h);
+  left: 0; right: 0;
+  height: var(--nav-h);
+  background: #0a1020;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: stretch;
+  padding: 0 24px;
+  gap: 2px;
+  z-index: 999;
+}
+
+.nav-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 20px;
+  cursor: pointer;
+  position: relative;
+  letter-spacing: 0.03em;
+  transition: color 0.2s;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav-btn .nav-icon {
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.nav-btn::after {
+  content: '';
+  position: absolute;
+  bottom: 0; left: 20px; right: 20px;
+  height: 2px;
+  background: var(--blue);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.nav-btn:hover { color: var(--text-primary); }
+
+.nav-btn.active {
+  color: var(--blue);
+}
+.nav-btn.active::after { opacity: 1; }
+
+/* ─── MAIN CONTENT ─── */
+#main {
+  margin-top: calc(var(--header-h) + var(--nav-h));
+  min-height: calc(100vh - var(--header-h) - var(--nav-h));
+  padding: 20px 24px 32px;
+}
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ─── CARDS ─── */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  backdrop-filter: blur(8px);
+  position: relative;
+  overflow: hidden;
+}
+
+.card-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-title-icon {
+  font-size: 13px;
+}
+
+/* ─── DASHBOARD (Tab 1) ─── */
+.dash-alert-bar {
+  background: var(--amber-dim);
+  border: 1px solid rgba(245,158,11,0.35);
+  border-radius: 8px;
+  padding: 12px 20px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--amber);
+  font-weight: 500;
+}
+.dash-alert-bar .alert-icon { font-size: 18px; }
+.dash-alert-bar span { color: var(--text-secondary); }
+.dash-alert-bar strong { color: var(--amber); }
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.kpi-card {
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.3s;
+}
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+}
+.kpi-card.kpi-green::before { background: var(--green); }
+.kpi-card.kpi-blue::before { background: var(--blue); }
+.kpi-card.kpi-red::before { background: var(--red); }
+.kpi-card.kpi-amber::before { background: var(--amber); }
+
+.kpi-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.kpi-value {
+  font-family: var(--mono);
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+.kpi-card.kpi-green .kpi-value { color: var(--green); }
+.kpi-card.kpi-blue .kpi-value { color: var(--blue); }
+.kpi-card.kpi-red .kpi-value { color: var(--red); }
+.kpi-card.kpi-amber .kpi-value { color: var(--amber); }
+
+.kpi-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.kpi-trend {
+  position: absolute;
+  bottom: 16px; right: 16px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.kpi-trend.up { color: var(--red); }
+.kpi-trend.down { color: var(--green); }
+
+.dash-main-grid {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+/* Chronology */
+.chrono-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 340px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-bright) transparent;
+}
+
+.chrono-item {
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  align-items: flex-start;
+  animation: slideIn 0.4s ease;
+}
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.chrono-item:last-child { border-bottom: none; }
+
+.chrono-time {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  width: 48px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.chrono-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+.chrono-dot.red { background: var(--red); box-shadow: 0 0 8px var(--red-glow); }
+.chrono-dot.amber { background: var(--amber); box-shadow: 0 0 8px var(--amber-glow); }
+.chrono-dot.green { background: var(--green); box-shadow: 0 0 8px var(--green-glow); }
+.chrono-dot.blue { background: var(--blue); box-shadow: 0 0 8px var(--blue-glow); }
+.chrono-dot.purple { background: var(--purple); box-shadow: 0 0 8px rgba(168,85,247,0.4); }
+
+.chrono-content {}
+.chrono-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 8px;
+  border-radius: 3px;
+  margin-bottom: 4px;
+  display: inline-block;
+}
+.chrono-tag.red { background: var(--red-dim); color: var(--red); }
+.chrono-tag.amber { background: var(--amber-dim); color: var(--amber); }
+.chrono-tag.green { background: var(--green-dim); color: var(--green); }
+.chrono-tag.blue { background: var(--blue-dim); color: var(--blue); }
+.chrono-tag.purple { background: rgba(168,85,247,0.12); color: var(--purple); }
+
+.chrono-text {
+  font-size: 13px;
+  color: var(--text-primary);
+  line-height: 1.5;
+}
+
+/* AI panel */
+.ai-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--purple);
+  background: rgba(168,85,247,0.1);
+  border: 1px solid rgba(168,85,247,0.3);
+  padding: 4px 10px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+
+.ai-insight {
+  background: rgba(168,85,247,0.05);
+  border: 1px solid rgba(168,85,247,0.15);
+  border-left: 3px solid var(--purple);
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+
+.ai-insight-text {
+  font-size: 13px;
+  color: var(--text-primary);
+  margin-bottom: 8px;
+  line-height: 1.5;
+}
+
+.ai-confidence {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-conf-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  flex-shrink: 0;
+}
+.ai-conf-bar {
+  flex: 1;
+  height: 4px;
+  background: rgba(168,85,247,0.2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ai-conf-fill {
+  height: 100%;
+  background: var(--purple);
+  border-radius: 2px;
+  transition: width 1s ease;
+}
+.ai-conf-pct {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--purple);
+  font-weight: 600;
+  width: 32px;
+  text-align: right;
+}
+
+/* Hour chart */
+.hour-chart-area {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 60px;
+  padding: 4px 0;
+}
+.hour-bar {
+  flex: 1;
+  min-width: 0;
+  border-radius: 3px 3px 0 0;
+  position: relative;
+  transition: opacity 0.2s;
+  cursor: pointer;
+}
+.hour-bar:hover { opacity: 0.7; }
+.hour-bar.bar-low { background: rgba(59,130,246,0.4); }
+.hour-bar.bar-mid { background: rgba(245,158,11,0.6); }
+.hour-bar.bar-high { background: rgba(239,68,68,0.7); }
+.hour-labels {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0 0;
+}
+.hour-label {
+  font-size: 9px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  flex: 1;
+  text-align: center;
+}
+
+/* ─── MAP (Tab 2) ─── */
+.map-layout {
+  display: grid;
+  grid-template-columns: 240px 1fr 280px;
+  gap: 16px;
+  height: calc(100vh - var(--header-h) - var(--nav-h) - 40px);
+}
+
+.map-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+#mapContainer {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  position: relative;
+}
+
+.map-leaflet {
+  width: 100%;
+  height: 100%;
+}
+
+.map-difference-note {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  right: 12px;
+  background: rgba(7,17,31,0.92);
+  border: 1px solid rgba(59,130,246,0.35);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  z-index: 1000;
+  line-height: 1.6;
+}
+.map-difference-note strong { color: var(--blue); }
+
+.map-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.layer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--bg-card-solid);
+  transition: border-color 0.2s;
+  user-select: none;
+}
+.layer-toggle.active-layer { border-color: var(--border-bright); }
+
+.layer-toggle input[type=checkbox] { display: none; }
+
+.layer-checkbox {
+  width: 16px; height: 16px;
+  border-radius: 4px;
+  border: 2px solid;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 10px;
+  transition: background 0.2s;
+}
+
+.layer-toggle.active-layer .layer-checkbox { color: #fff; }
+
+.layer-name {
+  font-size: 13px;
+  color: var(--text-primary);
+  flex: 1;
+}
+.layer-count {
+  font-size: 11px;
+  font-family: var(--mono);
+  color: var(--text-muted);
+}
+
+.map-detail-card {
+  background: var(--bg-card-solid);
+  border: 1px solid var(--blue-dim);
+  border-radius: 8px;
+  padding: 16px;
+}
+.map-detail-empty {
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 24px 0;
+}
+
+/* ─── SAFETY (Tab 3) ─── */
+.safety-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.send-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.06em;
+}
+
+.form-select, .form-textarea, .form-input {
+  background: rgba(15,23,42,0.8);
+  border: 1px solid var(--border-bright);
+  border-radius: 7px;
+  color: var(--text-primary);
+  font-family: var(--font);
+  font-size: 13px;
+  padding: 10px 14px;
+  outline: none;
+  transition: border-color 0.2s;
+  width: 100%;
+}
+.form-select:focus, .form-textarea:focus, .form-input:focus {
+  border-color: var(--blue);
+}
+.form-select { cursor: pointer; }
+.form-textarea { resize: vertical; min-height: 80px; }
+
+.btn-send {
+  background: var(--blue);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 14px;
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  letter-spacing: 0.06em;
+  transition: all 0.2s;
+  box-shadow: 0 0 20px rgba(59,130,246,0.3);
+}
+.btn-send:hover {
+  background: #2563eb;
+  box-shadow: 0 0 30px rgba(59,130,246,0.5);
+  transform: translateY(-1px);
+}
+
+/* Donut chart */
+.donut-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.donut-wrapper {
+  position: relative;
+  width: 160px;
+  height: 160px;
+}
+
+.donut-bg {
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  background: conic-gradient(
+    #22c55e 0% 58%,
+    #ef4444 58% 68%,
+    #334155 68% 100%
+  );
+  position: relative;
+}
+.donut-hole {
+  position: absolute;
+  inset: 24px;
+  background: var(--bg-card-solid);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.donut-num {
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1;
+}
+.donut-label-text {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.legend-dot {
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.legend-name { flex: 1; color: var(--text-secondary); }
+.legend-val {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.countdown-bar {
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.countdown-label { color: var(--text-muted); }
+.countdown-val { font-family: var(--mono); color: var(--cyan); font-weight: 600; font-size: 14px; }
+
+.staff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.staff-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.staff-table td {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+}
+.staff-table tr:last-child td { border-bottom: none; }
+.staff-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.status-badge.safe { background: var(--green-dim); color: var(--green); }
+.status-badge.support { background: var(--red-dim); color: var(--red); }
+.status-badge.unanswered { background: rgba(71,85,105,0.3); color: #64748b; }
+
+/* ─── DAMAGE (Tab 4) ─── */
+.damage-summary-bar {
+  display: flex;
+  gap: 24px;
+  padding: 14px 20px;
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.damage-stat { display: flex; flex-direction: column; gap: 3px; }
+.damage-stat-label { font-size: 10px; color: var(--text-muted); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.damage-stat-val { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+
+.damage-layout {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 16px;
+}
+
+.star-rating {
+  display: flex;
+  gap: 4px;
+}
+.star {
+  width: 28px; height: 28px;
+  border-radius: 5px;
+  border: 1px solid var(--border-bright);
+  background: var(--bg-card-solid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.15s;
+  color: var(--text-muted);
+}
+.star.active { background: var(--amber-dim); border-color: var(--amber); color: var(--amber); }
+.star:hover { border-color: var(--amber); color: var(--amber); }
+
+.btn-submit {
+  background: var(--red);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 12px;
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s;
+  box-shadow: 0 0 20px rgba(239,68,68,0.2);
+}
+.btn-submit:hover {
+  background: #dc2626;
+  transform: translateY(-1px);
+}
+
+.upload-area {
+  border: 1.5px dashed var(--border-bright);
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.upload-area:hover { border-color: var(--blue); color: var(--blue); }
+
+.report-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 520px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-bright) transparent;
+}
+
+.report-item {
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  transition: border-color 0.2s;
+}
+.report-item:hover { border-color: var(--border-bright); }
+
+.report-type-icon {
+  width: 36px; height: 36px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+
+.report-body { flex: 1; min-width: 0; }
+.report-location { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+.report-type-text { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.report-meta { display: flex; align-items: center; gap: 10px; }
+.report-time { font-size: 11px; font-family: var(--mono); color: var(--text-muted); }
+
+.severity-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 3px;
+}
+.severity-badge.critical { background: var(--red-dim); color: var(--red); }
+.severity-badge.moderate { background: var(--amber-dim); color: var(--amber); }
+.severity-badge.minor { background: var(--green-dim); color: var(--green); }
+
+/* ─── SHELTER (Tab 5) ─── */
+.shelter-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+}
+.shelter-summary-item {
+  background: var(--bg-card-solid);
+  padding: 16px 20px;
+  text-align: center;
+}
+.shelter-summary-num {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+.shelter-summary-label { font-size: 11px; color: var(--text-muted); letter-spacing: 0.06em; }
+
+.shelter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+}
+
+.shelter-card {
+  background: var(--bg-card-solid);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  transition: border-color 0.2s;
+}
+.shelter-card:hover { border-color: var(--border-bright); }
+
+.shelter-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.shelter-name { font-size: 14px; font-weight: 700; color: var(--text-primary); line-height: 1.4; }
+.shelter-status {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+.shelter-status.open { background: var(--green-dim); color: var(--green); }
+.shelter-status.prep { background: var(--amber-dim); color: var(--amber); }
+.shelter-status.closed { background: rgba(71,85,105,0.3); color: #64748b; }
+
+.capacity-section { margin-bottom: 14px; }
+.capacity-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.capacity-current { color: var(--text-primary); font-weight: 600; font-family: var(--mono); }
+.capacity-max { color: var(--text-muted); font-family: var(--mono); }
+
+.capacity-bar {
+  height: 6px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.capacity-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 1.5s ease;
+}
+.capacity-fill.low { background: var(--green); }
+.capacity-fill.mid { background: var(--amber); }
+.capacity-fill.high { background: var(--red); }
+.capacity-fill.over { background: var(--red); animation: pulseRed 1.5s infinite; }
+
+.supply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.supply-name { font-size: 11px; color: var(--text-muted); width: 36px; flex-shrink: 0; }
+.supply-dots { display: flex; gap: 3px; }
+.supply-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+}
+.supply-dot.filled { background: var(--blue); }
+.supply-dot.empty { background: rgba(100,116,139,0.3); }
+
+.btn-detail {
+  width: 100%;
+  background: none;
+  border: 1px solid var(--border-bright);
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-top: 12px;
+  transition: all 0.2s;
+  letter-spacing: 0.05em;
+}
+.btn-detail:hover {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+/* ─── FOOTER ─── */
+#footer {
+  background: rgba(7,11,20,0.95);
+  border-top: 1px solid var(--border);
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.footer-msg { font-style: italic; }
+.footer-meta { display: flex; gap: 20px; font-family: var(--mono); }
+
+/* ─── UTILITIES ─── */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.flex-col { display: flex; flex-direction: column; gap: 12px; }
+.section-spacer { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════ HEADER -->
+<header id="header">
+  <div class="header-logo">
+    <svg class="logo-hex" viewBox="0 0 36 36" fill="none">
+      <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="18" y="23" text-anchor="middle" fill="#3b82f6" font-size="12" font-weight="900" font-family="IBM Plex Mono">B</text>
+    </svg>
+    <div>
+      <div class="logo-text">BTSS</div>
+      <div class="logo-sub">防災総合支援システム</div>
+    </div>
+  </div>
+  <div class="header-divider"></div>
+  <div class="alert-badge level-warning" id="alertBadge">
+    <div class="pulse-dot"></div>
+    <span id="alertText">警戒レベル 3 ー 大雨警報発令中</span>
+  </div>
+  <div class="header-meta">
+    <div class="live-badge">LIVE</div>
+    <div class="system-time" id="systemTime">--:--:--</div>
+    <div class="watahiki-tag">綿引無線 × BTSS</div>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════ NAV -->
+<nav id="nav">
+  <button class="nav-btn active" data-tab="dashboard">
+    <span class="nav-icon">⊞</span>指令センター
+  </button>
+  <button class="nav-btn" data-tab="map">
+    <span class="nav-icon">◎</span>統合地図
+  </button>
+  <button class="nav-btn" data-tab="safety">
+    <span class="nav-icon">◈</span>安否確認
+  </button>
+  <button class="nav-btn" data-tab="damage">
+    <span class="nav-icon">⚠</span>被害情報集約
+  </button>
+  <button class="nav-btn" data-tab="shelter">
+    <span class="nav-icon">⌂</span>避難所管理
+  </button>
+</nav>
+
+<!-- ═══════════════════════════════════════════ MAIN -->
+<main id="main">
+
+<!-- ──────────── TAB 1: DASHBOARD -->
+<div class="tab-panel active" id="tab-dashboard">
+
+  <div class="dash-alert-bar">
+    <span class="alert-icon">▲</span>
+    <span><strong>警戒レベル 3 発令中</strong> — 那珂川水位: 警戒水位超過 |</span>
+    <span>対象地域: 水戸市北部・那珂市・大洗町 |</span>
+    <span>発令時刻: 09:12</span>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card kpi-green">
+      <div class="kpi-label">安否確認率</div>
+      <div class="kpi-value" id="kpiSafety">74<span style="font-size:20px">%</span></div>
+      <div class="kpi-sub">111/150名 回答済</div>
+      <div class="kpi-trend up">▲ 更新中</div>
+    </div>
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-label">避難所開設数</div>
+      <div class="kpi-value">4<span style="font-size:20px; color:var(--text-muted)">/12</span></div>
+      <div class="kpi-sub">収容計 1,304名</div>
+      <div class="kpi-trend up">▲ +2箇所</div>
+    </div>
+    <div class="kpi-card kpi-red">
+      <div class="kpi-label">被害報告件数</div>
+      <div class="kpi-value" id="kpiDamage">89</div>
+      <div class="kpi-sub">本日累計</div>
+      <div class="kpi-trend up">▲ 増加中</div>
+    </div>
+    <div class="kpi-card kpi-amber">
+      <div class="kpi-label">対応中タスク</div>
+      <div class="kpi-value">19</div>
+      <div class="kpi-sub">未完了 8件</div>
+      <div class="kpi-trend down">▼ 解決中</div>
+    </div>
+  </div>
+
+  <div class="dash-main-grid">
+    <!-- Chronology -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">⊟</span> クロノロジ — 対応タイムライン</div>
+      <ul class="chrono-list" id="chronoList">
+        <li class="chrono-item">
+          <span class="chrono-time">07:52</span>
+          <div class="chrono-dot blue"></div>
+          <div class="chrono-content"><span class="chrono-tag blue">気象情報</span>
+            <div class="chrono-text">気象庁より大雨注意報を発令。24時間降水量 180mm 予測。職員待機体制へ移行。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">08:15</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">警戒体制</span>
+            <div class="chrono-text">防災対策課・現地対応班を第1配備。災害対策本部の準備開始を指示。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">08:44</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">水位上昇</span>
+            <div class="chrono-text">那珂川・瓜連観測所で水位が注意報レベルに到達（AP+3.2m）。河川事務所と連絡。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:00</span>
+          <div class="chrono-dot blue"></div>
+          <div class="chrono-content"><span class="chrono-tag blue">本部設置</span>
+            <div class="chrono-text">災害対策本部を水戸市役所3F に設置。本部長: 市長。副本部長: 危機管理担当副市長。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:12</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">警戒情報</span>
+            <div class="chrono-text">那珂川水位が警戒レベルに到達。気象庁より大雨警報発令。Lアラートで住民へ通知。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:18</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">避難情報</span>
+            <div class="chrono-text">那珂市・関城地区へ警戒レベル3（高齢者等避難）を発令。対象 4,200世帯。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:23</span>
+          <div class="chrono-dot green"></div>
+          <div class="chrono-content"><span class="chrono-tag green">避難所開設</span>
+            <div class="chrono-text">水戸市立第一小学校を開設。担当: 田中課長。受付スタッフ 5名配置。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:31</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">被害報告</span>
+            <div class="chrono-text">国道51号線・那珂市付近で車道浸水を確認。通行規制を要請。国交省に通報。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:38</span>
+          <div class="chrono-dot green"></div>
+          <div class="chrono-content"><span class="chrono-tag green">避難所開設</span>
+            <div class="chrono-text">水戸市民会館を開設。福祉避難所として機能。車椅子対応スペース確保。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:45</span>
+          <div class="chrono-dot blue"></div>
+          <div class="chrono-content"><span class="chrono-tag blue">安否確認</span>
+            <div class="chrono-text">全職員150名への安否確認送信完了（メール/SMS/IP無線3経路）。応答率 74%。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">09:53</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">要支援者</span>
+            <div class="chrono-text">佐藤 一郎（現地対応班）より「足首負傷・移動困難」の報告。最寄班が救援向かう。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:02</span>
+          <div class="chrono-dot purple"></div>
+          <div class="chrono-content"><span class="chrono-tag purple">AI分析</span>
+            <div class="chrono-text">北部エリアの浸水リスク急上昇を検出（信頼度87%）。2時間以内に危険水位到達を予測。第4避難所即時開設を推奨。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:11</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">資源配置</span>
+            <div class="chrono-text">AI提案を受け本部決定: ひたちなか市中央公民館を即時開設へ格上げ。現地担当を指名。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:18</span>
+          <div class="chrono-dot green"></div>
+          <div class="chrono-content"><span class="chrono-tag green">避難所</span>
+            <div class="chrono-text">大洗町コミュニティセンター開設。避難者157名受入開始。海沿い住民を優先誘導中。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:27</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">被害報告</span>
+            <div class="chrono-text">ひたちなか市港公園周辺で浸水深 40cm 超を計測。車両走行不能。消防へ連絡。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:32</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">被害報告</span>
+            <div class="chrono-text">水戸市南町・地下駐車場浸水。車両30台以上被害の可能性。管理者に退避指示。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:41</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">避難情報</span>
+            <div class="chrono-text">大洗町全域へ警戒レベル4（避難指示）を発令。エリアメール・防災行政無線で同時配信。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:47</span>
+          <div class="chrono-dot blue"></div>
+          <div class="chrono-content"><span class="chrono-tag blue">通信</span>
+            <div class="chrono-text">衛星通信バックアップ回線（Starlink）を有効化。綿引無線が現地5箇所に機材展開。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">10:55</span>
+          <div class="chrono-dot red"></div>
+          <div class="chrono-content"><span class="chrono-tag red">超過警告</span>
+            <div class="chrono-text">大洗町コミュニティセンター収容超過（457/400名）。第5避難所への振り分け開始。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">11:03</span>
+          <div class="chrono-dot purple"></div>
+          <div class="chrono-content"><span class="chrono-tag purple">AI分析</span>
+            <div class="chrono-text">SNS解析：「ひたちなか港」関連ワードが過去1時間で+340%急増。現地確認を優先指示。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">11:12</span>
+          <div class="chrono-dot green"></div>
+          <div class="chrono-content"><span class="chrono-tag green">物資</span>
+            <div class="chrono-text">協定業者（イオン水戸）より非常食 2,000食・飲料水 1,200L が第一・第二避難所に到着。</div>
+          </div>
+        </li>
+        <li class="chrono-item">
+          <span class="chrono-time">11:28</span>
+          <div class="chrono-dot amber"></div>
+          <div class="chrono-content"><span class="chrono-tag amber">水位上昇</span>
+            <div class="chrono-text">那珂川・水戸観測所で水位 AP+6.8m（氾濫危険水位+0.3m）。堤防監視を強化。</div>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+    <!-- AI Panel -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">◈</span> AI 状況分析</div>
+      <div class="ai-panel">
+        <div class="ai-badge">✦ Claude × 防災データ統合分析</div>
+        <div class="ai-insight">
+          <div class="ai-insight-text">北部エリア（那珂市〜水戸市北部）で浸水リスクが急上昇。那珂川の水位上昇速度が過去データの1.4倍。<strong style="color:var(--red)">2時間以内に危険水位到達</strong>を予測。</div>
+          <div class="ai-confidence">
+            <span class="ai-conf-label">信頼度</span>
+            <div class="ai-conf-bar"><div class="ai-conf-fill" style="width:87%"></div></div>
+            <span class="ai-conf-pct">87%</span>
+          </div>
+        </div>
+        <div class="ai-insight">
+          <div class="ai-insight-text">第3避難所（大洗町）の収容超過リスク。現在の流入ペースでは90分以内に定員超過。<strong style="color:var(--amber)">第4・第5避難所の事前開設</strong>を推奨。</div>
+          <div class="ai-confidence">
+            <span class="ai-conf-label">信頼度</span>
+            <div class="ai-conf-bar"><div class="ai-conf-fill" style="width:74%"></div></div>
+            <span class="ai-conf-pct">74%</span>
+          </div>
+        </div>
+        <div class="ai-insight">
+          <div class="ai-insight-text">SNS解析: 「ひたちなか港周辺」のリスクワード急増（過去1時間で+340%）。現地確認を優先。</div>
+          <div class="ai-confidence">
+            <span class="ai-conf-label">信頼度</span>
+            <div class="ai-conf-bar"><div class="ai-conf-fill" style="width:61%"></div></div>
+            <span class="ai-conf-pct">61%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hourly Chart -->
+  <div class="card">
+    <div class="card-title"><span class="card-title-icon">⊞</span> 被害報告件数推移（時間別）</div>
+    <div class="hour-chart-area" id="hourChart"></div>
+    <div class="hour-labels" id="hourLabels"></div>
+  </div>
+
+</div>
+
+<!-- ──────────── TAB 2: MAP -->
+<div class="tab-panel" id="tab-map">
+  <div class="map-layout">
+    <!-- Left controls -->
+    <div class="map-controls">
+      <div class="card">
+        <div class="card-title">レイヤー制御</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <label class="layer-toggle active-layer" id="toggle-shelter" data-color="#22c55e">
+            <div class="layer-checkbox" style="border-color:#22c55e;background:#22c55e;color:#fff">✓</div>
+            <span class="layer-name">避難所</span>
+            <span class="layer-count">32件</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-camera" data-color="#3b82f6">
+            <div class="layer-checkbox" style="border-color:#3b82f6;background:#3b82f6;color:#fff">✓</div>
+            <span class="layer-name">監視カメラ</span>
+            <span class="layer-count">35件</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-hazard" data-color="#ef4444">
+            <div class="layer-checkbox" style="border-color:#ef4444;background:#ef4444;color:#fff">✓</div>
+            <span class="layer-name">危険区域</span>
+            <span class="layer-count">10区域</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-incident" data-color="#f59e0b">
+            <div class="layer-checkbox" style="border-color:#f59e0b;background:#f59e0b;color:#fff">✓</div>
+            <span class="layer-name">インシデント</span>
+            <span class="layer-count">32件</span>
+          </label>
+          <label class="layer-toggle" id="toggle-safety" data-color="#a855f7">
+            <div class="layer-checkbox" style="border-color:#a855f7;background:transparent;color:transparent"></div>
+            <span class="layer-name">安否状況</span>
+            <span class="layer-count">150名</span>
+          </label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">リアルタイム連携</div>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-secondary)">気象庁XML</span>
+            <span style="color:var(--green);font-weight:700">接続中</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-secondary)">Lアラート</span>
+            <span style="color:var(--green);font-weight:700">接続中</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-secondary)">衛星通信</span>
+            <span style="color:var(--green);font-weight:700">有効</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-secondary)">SNS解析</span>
+            <span style="color:var(--amber);font-weight:700">遅延あり</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map container -->
+    <div id="mapContainer">
+      <div id="leafletMap" class="map-leaflet"></div>
+      <div class="map-difference-note">
+        <strong>▶ 現在のBTSSとの違い</strong><br>
+        単なる設備位置の表示を超え、<strong>リアルタイム被害データ・安否状況・Lアラート情報</strong>を地図上に統合。全拠点が同じ状況図（COP）を共有します。
+      </div>
+    </div>
+
+    <!-- Right sidebar -->
+    <div class="map-sidebar">
+      <div class="card">
+        <div class="card-title">選択マーカー詳細</div>
+        <div class="map-detail-card" id="markerDetail">
+          <div class="map-detail-empty">マーカーをクリックしてください</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">エリア統計</div>
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-secondary)">危険区域内人口</span>
+            <span style="color:var(--red);font-weight:700;font-family:var(--mono)">2,847,320名</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-secondary)">要配慮者</span>
+            <span style="color:var(--amber);font-weight:700;font-family:var(--mono)">412,500名</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-secondary)">浸水予測面積</span>
+            <span style="color:var(--text-primary);font-weight:700;font-family:var(--mono)">8,742km²</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-secondary)">最終更新</span>
+            <span style="color:var(--cyan);font-family:var(--mono)" id="mapLastUpdate">--:--</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────── TAB 3: SAFETY -->
+<div class="tab-panel" id="tab-safety">
+  <div class="safety-layout">
+    <!-- Send form -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">◈</span> 安否確認 一斉送信</div>
+      <div class="send-form">
+        <div class="form-group">
+          <label class="form-label">対象グループ</label>
+          <select class="form-select">
+            <option>全職員 (100名)</option>
+            <option>防災対策課 (12名)</option>
+            <option>現地対応班 (18名)</option>
+            <option>管理職 (8名)</option>
+            <option>北部チーム (24名)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">送信チャネル</label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" checked style="accent-color:var(--blue)"> メール
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" checked style="accent-color:var(--blue)"> SMS
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" style="accent-color:var(--blue)"> アプリPush
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+              <input type="checkbox" style="accent-color:var(--blue)"> IP無線
+            </label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">メッセージ</label>
+          <textarea class="form-textarea">【安否確認】大雨警報発令中です。あなたの安否状況を報告してください。選択肢: ①安全 ②軽傷 ③重傷 ④要支援 ⑤不明</textarea>
+        </div>
+        <div style="background:var(--blue-dim);border:1px solid rgba(59,130,246,0.3);padding:12px;font-size:12px;color:var(--blue);">
+          ⚡ 未回答者には30分後に自動再送信します
+        </div>
+        <button class="btn-send" onclick="showSentAlert()">
+          ◈ 一斉送信する（150名）
+        </button>
+      </div>
+    </div>
+
+    <!-- Response stats -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">⊞</span> 回答状況</div>
+      <div class="donut-section">
+        <div class="donut-wrapper">
+          <div class="donut-bg">
+            <div class="donut-hole">
+              <div class="donut-num">74%</div>
+              <div class="donut-label-text">回答済</div>
+            </div>
+          </div>
+        </div>
+        <div class="legend-list" style="width:100%;max-width:200px;">
+          <div class="legend-item">
+            <div class="legend-dot" style="background:var(--green)"></div>
+            <span class="legend-name">安全確認済</span>
+            <span class="legend-val" style="color:var(--green)">96名</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:var(--red)"></div>
+            <span class="legend-name">要支援</span>
+            <span class="legend-val" style="color:var(--red)">15名</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#475569"></div>
+            <span class="legend-name">未回答</span>
+            <span class="legend-val" style="color:var(--text-muted)">39名</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="countdown-bar section-spacer">
+    <span class="countdown-label">次回自動更新まで</span>
+    <span class="countdown-val" id="countdown">00:47</span>
+  </div>
+
+  <div class="card">
+    <div class="card-title"><span class="card-title-icon">≡</span> 職員安否一覧</div>
+    <table class="staff-table">
+      <thead>
+        <tr>
+          <th>氏名</th>
+          <th>部署</th>
+          <th>ステータス</th>
+          <th>回答時刻</th>
+          <th>現在地</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>田中 健太</td><td>防災対策課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:47</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>鈴木 美香</td><td>情報システム課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:52</td><td style="font-size:12px;color:var(--text-secondary);">茨城町</td></tr>
+        <tr><td>佐藤 一郎</td><td>現地対応班</td><td><span class="status-badge support">▲ 要支援</span></td><td style="font-family:var(--mono);font-size:12px;">10:03</td><td style="font-size:12px;color:var(--red);">那珂市</td></tr>
+        <tr><td>山田 花子</td><td>住民対応課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:48</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>伊藤 直樹</td><td>現地対応班</td><td><span class="status-badge unanswered">— 未回答</span></td><td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">—</td><td style="font-size:12px;color:var(--text-muted);">—</td></tr>
+        <tr><td>渡辺 京子</td><td>防災対策課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:11</td><td style="font-size:12px;color:var(--text-secondary);">ひたちなか市</td></tr>
+        <tr><td>高橋 勇介</td><td>避難所管理班</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:55</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>中村 優子</td><td>情報システム課</td><td><span class="status-badge unanswered">— 未回答</span></td><td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">—</td><td style="font-size:12px;color:var(--text-muted);">—</td></tr>
+        <tr><td>加藤 昌也</td><td>現地対応班</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:22</td><td style="font-size:12px;color:var(--text-secondary);">東茨城郡</td></tr>
+        <tr><td>木村 恵美</td><td>住民対応課</td><td><span class="status-badge support">▲ 要支援</span></td><td style="font-family:var(--mono);font-size:12px;">10:35</td><td style="font-size:12px;color:var(--red);">大洗町</td></tr>
+        <tr><td>松本 剛</td><td>現地対応班</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:08</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>橋本 彩</td><td>住民対応課</td><td><span class="status-badge unanswered">— 未回答</span></td><td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">—</td><td style="font-size:12px;color:var(--text-muted);">—</td></tr>
+        <tr><td>小林 雄一</td><td>避難所管理班</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:59</td><td style="font-size:12px;color:var(--text-secondary);">ひたちなか市</td></tr>
+        <tr><td>石川 純子</td><td>防災対策課</td><td><span class="status-badge unanswered">— 未回答</span></td><td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">—</td><td style="font-size:12px;color:var(--text-muted);">—</td></tr>
+        <tr><td>藤田 誠</td><td>情報システム課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:14</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>岡田 美穂</td><td>住民対応課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:29</td><td style="font-size:12px;color:var(--text-secondary);">那珂市</td></tr>
+        <tr><td>西村 大輔</td><td>現地対応班</td><td><span class="status-badge support">▲ 要支援</span></td><td style="font-family:var(--mono);font-size:12px;">10:51</td><td style="font-size:12px;color:var(--red);">大洗町</td></tr>
+        <tr><td>池田 恭子</td><td>避難所管理班</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">09:44</td><td style="font-size:12px;color:var(--text-secondary);">水戸市内</td></tr>
+        <tr><td>山口 浩二</td><td>防災対策課</td><td><span class="status-badge unanswered">— 未回答</span></td><td style="font-family:var(--mono);font-size:12px;color:var(--text-muted);">—</td><td style="font-size:12px;color:var(--text-muted);">—</td></tr>
+        <tr><td>中島 さゆり</td><td>情報システム課</td><td><span class="status-badge safe">● 安全確認済</span></td><td style="font-family:var(--mono);font-size:12px;">10:37</td><td style="font-size:12px;color:var(--text-secondary);">茨城町</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ──────────── TAB 4: DAMAGE -->
+<div class="tab-panel" id="tab-damage">
+  <div class="damage-summary-bar">
+    <div class="damage-stat">
+      <span class="damage-stat-label">本日の報告</span>
+      <span class="damage-stat-val" style="color:var(--text-primary)">89<span style="font-size:14px;color:var(--text-muted)">件</span></span>
+    </div>
+    <div style="width:1px;background:var(--border);"></div>
+    <div class="damage-stat">
+      <span class="damage-stat-label">重大</span>
+      <span class="damage-stat-val" style="color:var(--red)">11<span style="font-size:14px">件</span></span>
+    </div>
+    <div class="damage-stat">
+      <span class="damage-stat-label">中程度</span>
+      <span class="damage-stat-val" style="color:var(--amber)">38<span style="font-size:14px">件</span></span>
+    </div>
+    <div class="damage-stat">
+      <span class="damage-stat-label">軽微</span>
+      <span class="damage-stat-val" style="color:var(--green)">40<span style="font-size:14px">件</span></span>
+    </div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);">
+      <span>AI自動分類精度</span>
+      <span style="color:var(--purple);font-weight:700;font-family:var(--mono)">93.2%</span>
+    </div>
+  </div>
+
+  <div class="damage-layout">
+    <!-- Form -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">⊕</span> 被害報告 新規入力</div>
+      <div class="send-form">
+        <div class="form-group">
+          <label class="form-label">発生場所</label>
+          <input type="text" class="form-input" placeholder="例: 水戸市南町2丁目付近">
+        </div>
+        <div class="form-group">
+          <label class="form-label">被害種別</label>
+          <select class="form-select">
+            <option>浸水</option>
+            <option>建物損壊</option>
+            <option>道路損傷</option>
+            <option>ライフライン障害</option>
+            <option>土砂崩れ</option>
+            <option>その他</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">深刻度</label>
+          <div class="star-rating" id="starRating">
+            <div class="star active" data-val="1">★</div>
+            <div class="star active" data-val="2">★</div>
+            <div class="star active" data-val="3">★</div>
+            <div class="star" data-val="4">★</div>
+            <div class="star" data-val="5">★</div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">写真・動画添付</label>
+          <div class="upload-area">📷 タップして撮影 または ドロップ</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">詳細メモ</label>
+          <textarea class="form-textarea" placeholder="状況の詳細を入力..."></textarea>
+        </div>
+        <button class="btn-submit">⚠ 被害報告を送信</button>
+      </div>
+    </div>
+
+    <!-- Feed -->
+    <div class="card">
+      <div class="card-title"><span class="card-title-icon">≡</span> 被害報告フィード（リアルタイム）</div>
+      <div class="report-feed">
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">那珂市・国道51号線付近</div>
+            <div class="report-type-text">浸水 — 車道冠水、通行不能</div>
+            <div class="report-meta">
+              <span class="report-time">09:28</span>
+              <span class="severity-badge critical">重大</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">🛣</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・下市地区</div>
+            <div class="report-type-text">道路損傷 — 路面崩落 約5m</div>
+            <div class="report-meta">
+              <span class="report-time">09:41</span>
+              <span class="severity-badge moderate">中程度</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">ひたちなか市・港公園</div>
+            <div class="report-type-text">浸水 — 公園施設全域、水深約40cm</div>
+            <div class="report-meta">
+              <span class="report-time">09:55</span>
+              <span class="severity-badge critical">重大</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(34,197,94,0.15);">🏠</div>
+          <div class="report-body">
+            <div class="report-location">東茨城郡茨城町</div>
+            <div class="report-type-text">建物損壊 — 民家屋根一部損傷</div>
+            <div class="report-meta">
+              <span class="report-time">10:03</span>
+              <span class="severity-badge minor">軽微</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">大洗町・海岸通り</div>
+            <div class="report-type-text">浸水 — 沿岸道路・護岸越水</div>
+            <div class="report-meta">
+              <span class="report-time">10:12</span>
+              <span class="severity-badge critical">重大</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">⚡</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・見川地区</div>
+            <div class="report-type-text">ライフライン障害 — 停電（約120世帯）</div>
+            <div class="report-meta">
+              <span class="report-time">10:19</span>
+              <span class="severity-badge moderate">中程度</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">🛣</div>
+          <div class="report-body">
+            <div class="report-location">笠間市・県道52号</div>
+            <div class="report-type-text">道路損傷 — 路肩崩壊</div>
+            <div class="report-meta">
+              <span class="report-time">10:28</span>
+              <span class="severity-badge moderate">中程度</span>
+            </div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(34,197,94,0.15);">🏠</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・千波湖周辺</div>
+            <div class="report-type-text">浸水 — 公園・駐車場一部冠水</div>
+            <div class="report-meta"><span class="report-time">10:35</span><span class="severity-badge minor">軽微</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">⚡</div>
+          <div class="report-body">
+            <div class="report-location">ひたちなか市・市毛地区</div>
+            <div class="report-type-text">ライフライン障害 — 停電（推定 280世帯）</div>
+            <div class="report-meta"><span class="report-time">10:41</span><span class="severity-badge moderate">中程度</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">那珂市・鴻巣地区</div>
+            <div class="report-type-text">浸水 — 住宅街 床下浸水 約30棟</div>
+            <div class="report-meta"><span class="report-time">10:48</span><span class="severity-badge critical">重大</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(34,197,94,0.15);">🛣</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・元吉田地区</div>
+            <div class="report-type-text">道路損傷 — 側溝崩壊・片側通行規制</div>
+            <div class="report-meta"><span class="report-time">10:52</span><span class="severity-badge minor">軽微</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">🏠</div>
+          <div class="report-body">
+            <div class="report-location">東茨城郡大洗町・磯浜</div>
+            <div class="report-type-text">建物損壊 — 波浪による外壁損傷 3棟</div>
+            <div class="report-meta"><span class="report-time">10:59</span><span class="severity-badge moderate">中程度</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">那珂市・飯田地区</div>
+            <div class="report-type-text">浸水 — 床上浸水 7棟確認。要救助者あり。</div>
+            <div class="report-meta"><span class="report-time">11:04</span><span class="severity-badge critical">重大</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">⚡</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・城南地区</div>
+            <div class="report-type-text">ライフライン障害 — 断水（約50世帯）、水道管破損の可能性</div>
+            <div class="report-meta"><span class="report-time">11:09</span><span class="severity-badge moderate">中程度</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(34,197,94,0.15);">🛣</div>
+          <div class="report-body">
+            <div class="report-location">茨城町・上石崎地区</div>
+            <div class="report-type-text">道路損傷 — 農道が土砂崩落により通行不能</div>
+            <div class="report-meta"><span class="report-time">11:15</span><span class="severity-badge minor">軽微</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(239,68,68,0.15);">🌊</div>
+          <div class="report-body">
+            <div class="report-location">ひたちなか市・和田町</div>
+            <div class="report-type-text">浸水 — 地下道冠水。通行止め実施中。</div>
+            <div class="report-meta"><span class="report-time">11:21</span><span class="severity-badge critical">重大</span></div>
+          </div>
+        </div>
+        <div class="report-item">
+          <div class="report-type-icon" style="background:rgba(245,158,11,0.15);">🏠</div>
+          <div class="report-body">
+            <div class="report-location">水戸市・渡里地区</div>
+            <div class="report-type-text">建物損壊 — 強風で屋根一部破損。応急補修が必要。</div>
+            <div class="report-meta"><span class="report-time">11:27</span><span class="severity-badge moderate">中程度</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ──────────── TAB 5: SHELTER -->
+<div class="tab-panel" id="tab-shelter">
+  <div class="shelter-summary">
+    <div class="shelter-summary-item">
+      <div class="shelter-summary-num" style="color:var(--green)">3</div>
+      <div class="shelter-summary-label">開設中</div>
+    </div>
+    <div class="shelter-summary-item">
+      <div class="shelter-summary-num" style="color:var(--text-primary)">847<span style="font-size:16px;color:var(--text-muted)">名</span></div>
+      <div class="shelter-summary-label">現在収容計</div>
+    </div>
+    <div class="shelter-summary-item">
+      <div class="shelter-summary-num" style="color:var(--amber)">63<span style="font-size:16px">%</span></div>
+      <div class="shelter-summary-label">平均充足率</div>
+    </div>
+  </div>
+
+  <div class="shelter-grid">
+
+    <div class="shelter-card">
+      <div class="shelter-header">
+        <div class="shelter-name">水戸市立<br>第一小学校</div>
+        <span class="shelter-status open">開設中</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current">234名</span>
+          <span class="capacity-max">/ 500名</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill low" style="width:47%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <button class="btn-detail">詳細 / 管理画面 →</button>
+    </div>
+
+    <div class="shelter-card">
+      <div class="shelter-header">
+        <div class="shelter-name">水戸市民会館</div>
+        <span class="shelter-status open">開設中</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current">156名</span>
+          <span class="capacity-max">/ 800名</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill low" style="width:19%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <button class="btn-detail">詳細 / 管理画面 →</button>
+    </div>
+
+    <div class="shelter-card" style="border-color:rgba(239,68,68,0.35);">
+      <div class="shelter-header">
+        <div class="shelter-name">大洗町<br>コミュニティセンター</div>
+        <span class="shelter-status open">開設中</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current" style="color:var(--red)">457名</span>
+          <span class="capacity-max">/ 400名 ⚠ 超過</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill over" style="width:100%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <button class="btn-detail" style="border-color:rgba(239,68,68,0.5);color:var(--red);">⚠ 緊急対応 / 詳細 →</button>
+    </div>
+
+    <div class="shelter-card">
+      <div class="shelter-header">
+        <div class="shelter-name">ひたちなか市<br>中央公民館</div>
+        <span class="shelter-status prep">準備中</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current">0名</span>
+          <span class="capacity-max">/ 600名</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill low" style="width:0%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div></div></div>
+      <button class="btn-detail">詳細 / 開設手続き →</button>
+    </div>
+
+    <div class="shelter-card">
+      <div class="shelter-header">
+        <div class="shelter-name">那珂市<br>総合センター</div>
+        <span class="shelter-status prep">準備中</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current">0名</span>
+          <span class="capacity-max">/ 400名</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill low" style="width:0%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot empty"></div><div class="supply-dot empty"></div></div></div>
+      <button class="btn-detail">詳細 / 開設手続き →</button>
+    </div>
+
+    <div class="shelter-card" style="opacity:0.6;">
+      <div class="shelter-header">
+        <div class="shelter-name">笠間市<br>文化センター</div>
+        <span class="shelter-status closed">閉鎖</span>
+      </div>
+      <div class="capacity-section">
+        <div class="capacity-header">
+          <span class="capacity-current" style="color:var(--text-muted)">0名</span>
+          <span class="capacity-max">/ 350名</span>
+        </div>
+        <div class="capacity-bar"><div class="capacity-fill low" style="width:0%"></div></div>
+      </div>
+      <div class="supply-row"><span class="supply-name">食料</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div></div></div>
+      <div class="supply-row"><span class="supply-name">水</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div></div></div>
+      <div class="supply-row"><span class="supply-name">毛布</span><div class="supply-dots"><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div><div class="supply-dot filled"></div></div></div>
+      <button class="btn-detail">詳細 →</button>
+    </div>
+
+  </div>
+</div>
+
+</main>
+
+<!-- FOOTER -->
+<footer id="footer">
+  <span class="footer-msg">単なる地図表示を超えた、災害対応の全フェーズをカバーする統合プラットフォーム — 平時の備えから発災対応・復旧まで</span>
+  <div class="footer-meta">
+    <span>BTSS v2.0</span>
+    <span>綿引無線 × IdeaMake</span>
+    <span id="footerDate"></span>
+  </div>
+</footer>
+
+<script>
+// ═══════════════════════════════════════════ DATA & STATE
+const state = {
+  mapInitialized: false,
+  leafletMap: null,
+  layers: { shelter: true, camera: true, hazard: true, incident: true },
+  damageCount: 47,
+  countdownSec: 47,
+  chronoCount: 0,
+  starRating: 3
+};
+
+// Mock chronology additions
+const newChronoEntries = [
+  { time: null, color: 'amber', tag: 'amber', label: '水位上昇', text: '那珂川・水戸観測所で水位が危険水位に到達。氾濫警戒情報を発令。' },
+  { time: null, color: 'red', tag: 'red', label: '被害報告', text: '水戸市南町 地下街一部浸水。避難誘導開始。' },
+  { time: null, color: 'blue', tag: 'blue', label: '資源配置', text: 'AI分析に基づき、第4避難所（ひたちなか市）の即時開設を決定。' },
+  { time: null, color: 'green', tag: 'green', label: '復旧情報', text: '常磐自動車道・那珂IC〜北茨城IC間、通行可能を確認。' },
+];
+
+// ═══════════════════════════════════════════ CLOCK
+function updateClock() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2,'0');
+  const mm = String(now.getMinutes()).padStart(2,'0');
+  const ss = String(now.getSeconds()).padStart(2,'0');
+  document.getElementById('systemTime').textContent = `${hh}:${mm}:${ss}`;
+  const mapUpdate = document.getElementById('mapLastUpdate');
+  if (mapUpdate) mapUpdate.textContent = `${hh}:${mm}`;
+
+  const dateEl = document.getElementById('footerDate');
+  if (dateEl) {
+    const yyyy = now.getFullYear();
+    const mo = String(now.getMonth()+1).padStart(2,'0');
+    const dd = String(now.getDate()).padStart(2,'0');
+    dateEl.textContent = `${yyyy}-${mo}-${dd}`;
+  }
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════ TAB SWITCHING
+document.querySelectorAll('.nav-btn').forEach(btn => {
+  btn.addEventListener('click', function() {
+    const tab = this.dataset.tab;
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    this.classList.add('active');
+    document.getElementById('tab-' + tab).classList.add('active');
+    if (tab === 'map' && !state.mapInitialized) {
+      setTimeout(initMap, 100);
+    }
+  });
+});
+
+// ═══════════════════════════════════════════ HOUR CHART
+function renderHourChart() {
+  const data = [1,0,2,1,3,2,4,5,8,12,15,9,7,11,14,18,16,10,8,6,4,3,2,1];
+  const labels = Array.from({length:24},(_,i)=>`${i}時`);
+  const max = Math.max(...data);
+  const chartEl = document.getElementById('hourChart');
+  const labelEl = document.getElementById('hourLabels');
+  if (!chartEl) return;
+  chartEl.innerHTML = '';
+  labelEl.innerHTML = '';
+  data.forEach((v, i) => {
+    const pct = max > 0 ? (v/max)*100 : 0;
+    const bar = document.createElement('div');
+    bar.className = 'hour-bar ' + (pct > 60 ? 'bar-high' : pct > 30 ? 'bar-mid' : 'bar-low');
+    bar.style.height = Math.max(pct, 4) + '%';
+    bar.title = `${labels[i]}: ${v}件`;
+    chartEl.appendChild(bar);
+  });
+  [0,4,8,12,16,20].forEach(i => {
+    const lbl = document.createElement('div');
+    lbl.className = 'hour-label';
+    lbl.textContent = `${i}時`;
+    lbl.style.flex = '4';
+    labelEl.appendChild(lbl);
+  });
+}
+renderHourChart();
+
+// ═══════════════════════════════════════════ REAL-TIME UPDATES
+setInterval(() => {
+  state.damageCount += Math.random() > 0.6 ? 1 : 0;
+  const el = document.getElementById('kpiDamage');
+  if (el) el.textContent = state.damageCount;
+}, 8000);
+
+setInterval(() => {
+  if (state.chronoCount >= newChronoEntries.length) return;
+  const entry = newChronoEntries[state.chronoCount++];
+  const now = new Date();
+  const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  const li = document.createElement('li');
+  li.className = 'chrono-item';
+  li.innerHTML = `
+    <span class="chrono-time">${t}</span>
+    <div class="chrono-dot ${entry.color}"></div>
+    <div class="chrono-content">
+      <span class="chrono-tag ${entry.tag}">${entry.label}</span>
+      <div class="chrono-text">${entry.text}</div>
+    </div>
+  `;
+  const list = document.getElementById('chronoList');
+  if (list) list.insertBefore(li, list.firstChild);
+}, 30000);
+
+// ═══════════════════════════════════════════ COUNTDOWN
+setInterval(() => {
+  state.countdownSec--;
+  if (state.countdownSec < 0) state.countdownSec = 60;
+  const m = String(Math.floor(state.countdownSec/60)).padStart(2,'0');
+  const s = String(state.countdownSec % 60).padStart(2,'0');
+  const el = document.getElementById('countdown');
+  if (el) el.textContent = `${m}:${s}`;
+}, 1000);
+
+// ═══════════════════════════════════════════ STAR RATING
+document.querySelectorAll('.star').forEach(star => {
+  star.addEventListener('click', function() {
+    const val = parseInt(this.dataset.val);
+    state.starRating = val;
+    document.querySelectorAll('.star').forEach(s => {
+      s.classList.toggle('active', parseInt(s.dataset.val) <= val);
+    });
+  });
+});
+
+// ═══════════════════════════════════════════ SEND ALERT
+function showSentAlert() {
+  const btn = document.querySelector('.btn-send');
+  const orig = btn.innerHTML;
+  btn.innerHTML = '✓ 送信完了 — 150名へ配信しました';
+  btn.style.background = 'var(--green)';
+  setTimeout(() => {
+    btn.innerHTML = orig;
+    btn.style.background = '';
+  }, 3000);
+}
+
+// ═══════════════════════════════════════════ MAP
+function initMap() {
+  if (state.mapInitialized) return;
+  state.mapInitialized = true;
+
+  const map = L.map('leafletMap', {
+    center: [36.5, 137.5],
+    zoom: 5,
+    zoomControl: true,
+    attributionControl: true
+  });
+  state.leafletMap = map;
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© OpenStreetMap © CARTO',
+    subdomains: 'abcd',
+    maxZoom: 19
+  }).addTo(map);
+
+  const shelterIcon = L.divIcon({
+    html: `<div style="background:#22c55e;border:2px solid #16a34a;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;box-shadow:0 0 8px rgba(34,197,94,0.6);">⌂</div>`,
+    className: '', iconSize:[18,18], iconAnchor:[9,9]
+  });
+  const cameraIcon = L.divIcon({
+    html: `<div style="background:#3b82f6;border:2px solid #2563eb;width:16px;height:16px;display:flex;align-items:center;justify-content:center;font-size:9px;box-shadow:0 0 8px rgba(59,130,246,0.6);">●</div>`,
+    className: '', iconSize:[16,16], iconAnchor:[8,8]
+  });
+  const incidentIcon = L.divIcon({
+    html: `<div style="background:#f59e0b;border:2px solid #d97706;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:11px;box-shadow:0 0 8px rgba(245,158,11,0.6);">!</div>`,
+    className: '', iconSize:[18,18], iconAnchor:[9,9]
+  });
+
+  // ══ 避難所 32箇所（全国）
+  const shelters = [
+    // 北海道・東北
+    { pos:[43.062,141.354], name:'札幌市・北区体育館',        cap:'523/1200名',     status:'開設中' },
+    { pos:[41.769,140.729], name:'函館市・中央総合センター',   cap:'187/800名',      status:'開設中' },
+    { pos:[43.770,142.365], name:'旭川市・緑が丘体育館',       cap:'89/600名',       status:'準備中' },
+    { pos:[40.824,140.740], name:'青森市・文化センター',        cap:'0/700名',        status:'準備中' },
+    { pos:[39.718,140.103], name:'秋田市・スポーツ会館',        cap:'204/500名',      status:'開設中' },
+    { pos:[38.269,140.872], name:'仙台市・青葉体育館',          cap:'631/1500名',     status:'開設中' },
+    { pos:[37.761,140.474], name:'福島市・市立体育館',          cap:'0/600名',        status:'準備中' },
+    // 関東
+    { pos:[36.555,139.883], name:'宇都宮市・清原体育館',        cap:'0/800名',        status:'準備中' },
+    { pos:[36.373,140.468], name:'水戸市立第一小学校',          cap:'234/500名',      status:'開設中' },
+    { pos:[35.860,140.148], name:'さいたま市・北体育館',        cap:'412/1000名',     status:'開設中' },
+    { pos:[35.689,139.692], name:'東京・新宿区立体育館',        cap:'1847/3000名',    status:'開設中' },
+    { pos:[35.444,139.638], name:'横浜市・保土ヶ谷体育館',      cap:'923/2000名',     status:'開設中' },
+    { pos:[35.604,140.123], name:'千葉市・稲毛体育館',          cap:'367/800名',      status:'開設中' },
+    // 中部
+    { pos:[37.916,139.036], name:'新潟市・鳥屋野体育館',        cap:'0/900名',        status:'準備中' },
+    { pos:[36.651,138.181], name:'長野市・城山体育館',           cap:'156/600名',      status:'開設中' },
+    { pos:[35.664,138.568], name:'甲府市・小瀬スポーツ公園',    cap:'0/700名',        status:'準備中' },
+    { pos:[34.975,138.383], name:'静岡市・清水体育館',           cap:'389/800名',      status:'開設中' },
+    { pos:[35.181,136.907], name:'名古屋市・港体育館',           cap:'712/1500名',     status:'開設中' },
+    // 近畿
+    { pos:[35.011,135.768], name:'京都市・西京極体育館',         cap:'534/1200名',     status:'開設中' },
+    { pos:[34.693,135.502], name:'大阪市・なにわ体育館',         cap:'1923/3500名',    status:'開設中' },
+    { pos:[34.690,135.196], name:'神戸市・ポートアイランド体育館',cap:'847/2000名',    status:'開設中' },
+    { pos:[34.686,135.832], name:'奈良市・奈良体育館',           cap:'0/500名',        status:'準備中' },
+    // 中国・四国
+    { pos:[34.385,132.455], name:'広島市・中区体育館',           cap:'623/1400名',     status:'開設中' },
+    { pos:[34.662,133.935], name:'岡山市・RSKスポーツ公園',      cap:'0/1000名',       status:'準備中' },
+    { pos:[33.839,132.766], name:'松山市・南体育館',              cap:'234/600名',      status:'開設中' },
+    { pos:[33.560,133.531], name:'高知市・春野体育館',            cap:'0/500名',        status:'準備中' },
+    // 九州・沖縄
+    { pos:[33.590,130.401], name:'福岡市・東体育館',              cap:'734/1600名',     status:'開設中' },
+    { pos:[32.803,130.708], name:'熊本市・総合体育館',            cap:'489/1200名',     status:'開設中' },
+    { pos:[31.561,130.558], name:'鹿児島市・鴨池体育館',          cap:'0/800名',        status:'準備中' },
+    { pos:[33.240,131.612], name:'大分市・舞鶴スポーツパーク',    cap:'178/700名',      status:'開設中' },
+    { pos:[31.897,131.424], name:'宮崎市・サンマリンスタジアム',  cap:'0/2000名',       status:'準備中' },
+    { pos:[26.213,127.679], name:'那覇市・与儀公園体育館',        cap:'312/800名',      status:'開設中' },
+  ];
+
+  // ══ 監視カメラ 35箇所（全国主要幹線・河川）
+  const cameras = [
+    // 北海道
+    [43.060,141.350],[41.770,140.730],[42.980,144.380],
+    // 東北
+    [40.820,140.745],[39.720,140.100],[38.270,140.875],[37.760,140.472],
+    // 関東
+    [36.553,139.880],[36.372,140.471],[35.858,140.149],
+    [35.700,139.700],[35.690,139.800],[35.445,139.640],[35.602,140.125],
+    // 東海・中部
+    [37.915,139.040],[36.650,138.180],[34.976,138.385],[35.182,136.910],
+    // 近畿
+    [35.012,135.770],[34.695,135.505],[34.688,135.198],[34.015,132.490],
+    // 中国・四国
+    [34.383,132.458],[34.660,133.938],[33.838,132.768],[33.558,133.533],
+    // 九州
+    [33.588,130.403],[32.801,130.710],[31.562,130.560],[33.241,131.615],
+    // 沖縄
+    [26.215,127.680],[26.330,127.800],
+    // 太平洋岸（津波監視）
+    [35.100,136.880],[33.560,135.170],[34.070,135.920],
+  ];
+
+  // ══ インシデント 32件（全国）
+  const incidents = [
+    // 北海道
+    { pos:[43.065,141.357], text:'札幌市・石狩川支流越水 — 浸水200棟',       sev:'重大' },
+    { pos:[42.980,144.385], text:'釧路市・暴風雪 — 交通マヒ・孤立集落3箇所', sev:'重大' },
+    { pos:[41.771,140.728], text:'函館市・大火山灰降下 — 道路損傷',            sev:'中程度' },
+    // 東北
+    { pos:[40.825,140.742], text:'青森市・津軽地震M5.1 — 家屋一部損壊',       sev:'中程度' },
+    { pos:[39.716,140.101], text:'秋田市・雄物川氾濫危険水位到達',             sev:'重大' },
+    { pos:[38.268,140.874], text:'仙台市・地下鉄駅浸水・運休',                 sev:'重大' },
+    { pos:[37.762,140.476], text:'福島市・阿武隈川警戒水位超過',               sev:'中程度' },
+    // 関東
+    { pos:[36.554,139.881], text:'宇都宮市・鬼怒川越水危険域拡大',             sev:'重大' },
+    { pos:[36.350,140.520], text:'那珂市・国道51号線浸水 — 通行不能',          sev:'重大' },
+    { pos:[35.860,140.150], text:'さいたま市・荒川堤防越水のおそれ',           sev:'重大' },
+    { pos:[35.688,139.693], text:'東京・江東区 — 地下道浸水・避難指示',        sev:'重大' },
+    { pos:[35.445,139.637], text:'横浜市・鶴見川氾濫注意水位超過',             sev:'中程度' },
+    { pos:[35.602,140.124], text:'千葉市・海浜幕張 — 高潮警戒',               sev:'中程度' },
+    // 東海・中部
+    { pos:[37.914,139.038], text:'新潟市・信濃川増水・警戒水位',               sev:'中程度' },
+    { pos:[34.974,138.384], text:'静岡市・清水区 — 土砂崩れ・道路閉鎖3箇所', sev:'重大' },
+    { pos:[35.180,136.909], text:'名古屋市・庄内川越水・床上浸水確認',         sev:'重大' },
+    { pos:[35.100,136.882], text:'四日市市・沿岸部高潮警戒・工場被害',         sev:'中程度' },
+    // 近畿
+    { pos:[35.010,135.769], text:'京都市・鴨川増水・堤防警戒',                 sev:'中程度' },
+    { pos:[34.692,135.504], text:'大阪市・淀川水位急上昇・避難指示',           sev:'重大' },
+    { pos:[34.016,135.490], text:'和歌山市・紀ノ川越水危険水位超過',           sev:'重大' },
+    // 中国・四国
+    { pos:[34.386,132.457], text:'広島市・太田川増水・市街地浸水',             sev:'重大' },
+    { pos:[34.040,131.000], text:'山口市・椹野川氾濫 — 家屋100棟超浸水',      sev:'重大' },
+    { pos:[33.557,133.532], text:'高知市・鏡川越水のおそれ',                   sev:'中程度' },
+    // 九州
+    { pos:[33.589,130.402], text:'福岡市・那珂川増水・橋梁通行規制',           sev:'中程度' },
+    { pos:[32.802,130.709], text:'熊本市・白川水位上昇・過去最高に迫る',       sev:'重大' },
+    { pos:[32.750,130.720], text:'菊池市・土砂崩れ — 集落孤立・救助要請',     sev:'重大' },
+    { pos:[33.242,131.614], text:'大分市・大野川越水・田畑浸水',               sev:'中程度' },
+    { pos:[31.560,130.559], text:'鹿児島市・桜島噴火警戒レベル4引上げ',        sev:'重大' },
+    { pos:[31.898,131.425], text:'宮崎市・一ツ瀬川増水・警戒水位超',           sev:'中程度' },
+    // 沖縄
+    { pos:[26.212,127.680], text:'那覇市・台風25号接近 — 瞬間風速68m/s',      sev:'重大' },
+    { pos:[26.600,128.000], text:'沖縄本島北部 — 土砂崩れ・道路寸断',          sev:'重大' },
+    { pos:[24.340,124.157], text:'石垣島・高潮 — 海岸浸水・漁港損傷',          sev:'中程度' },
+  ];
+
+  // ══ 危険区域 10箇所（全国主要リスクエリア）
+  const hazardLayer = L.layerGroup();
+  const hzOpts = (c) => ({color:c,fillColor:c,fillOpacity:0.10,weight:1.5,dashArray:'6,4'});
+  const hzAmber = (c) => ({color:c,fillColor:c,fillOpacity:0.07,weight:1.2,dashArray:'4,6'});
+  // 石狩川流域（北海道）
+  L.circle([43.200,141.500],{radius:35000,...hzAmber('#f59e0b')}).addTo(hazardLayer);
+  // 仙台平野（東北）
+  L.circle([38.300,141.000],{radius:28000,...hzAmber('#f59e0b')}).addTo(hazardLayer);
+  // 関東平野・荒川・鬼怒川
+  L.circle([35.900,139.900],{radius:45000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 那珂川流域（茨城）
+  L.circle([36.400,140.500],{radius:18000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 濃尾平野・庄内川
+  L.circle([35.200,136.850],{radius:32000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 紀伊半島・和歌山
+  L.circle([34.000,135.500],{radius:30000,...hzAmber('#f59e0b')}).addTo(hazardLayer);
+  // 広島・太田川
+  L.circle([34.350,132.500],{radius:22000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 熊本・白川・菊池川
+  L.circle([32.850,130.750],{radius:28000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 鹿児島・桜島周辺（火山）
+  L.circle([31.580,130.640],{radius:15000,...hzOpts('#ef4444')}).addTo(hazardLayer);
+  // 沖縄本島（台風）
+  L.circle([26.400,127.800],{radius:40000,...hzAmber('#f59e0b')}).addTo(hazardLayer);
+  hazardLayer.addTo(map);
+
+  const shelterLayer = L.layerGroup();
+  shelters.forEach(s => {
+    L.marker(s.pos, {icon: shelterIcon})
+      .bindPopup(`<div style="font-family:sans-serif;min-width:160px"><strong>${s.name}</strong><br>${s.cap}<br><span style="color:${s.status==='開設中'?'#22c55e':'#f59e0b'}">${s.status}</span></div>`)
+      .on('click', () => showDetail(s.name, s.status === '開設中' ? '#22c55e' : '#f59e0b', `収容: ${s.cap}`, s.status))
+      .addTo(shelterLayer);
+  });
+  shelterLayer.addTo(map);
+
+  const cameraLayer = L.layerGroup();
+  cameras.forEach((pos, i) => {
+    L.marker(pos, {icon: cameraIcon})
+      .bindPopup(`<div style="font-family:sans-serif"><strong>監視カメラ #${i+1}</strong><br>状態: 正常稼働中</div>`)
+      .on('click', () => showDetail(`監視カメラ #${i+1}`, '#3b82f6', '状態: 正常稼働中', 'オンライン'))
+      .addTo(cameraLayer);
+  });
+  cameraLayer.addTo(map);
+
+  const incidentLayer = L.layerGroup();
+  incidents.forEach((inc, i) => {
+    L.marker(inc.pos, {icon: incidentIcon})
+      .bindPopup(`<div style="font-family:sans-serif">${inc.text}</div>`)
+      .on('click', () => showDetail(`インシデント #${i+1}`, '#f59e0b', inc.text, '対応中'))
+      .addTo(incidentLayer);
+  });
+  incidentLayer.addTo(map);
+
+  // 安否状況レイヤー（スタッフ位置）
+  const mkSafety = (status) => L.divIcon({
+    html: `<div style="background:${status==='safe'?'#22c55e':status==='support'?'#ef4444':'#475569'};border:2px solid ${status==='safe'?'#16a34a':status==='support'?'#dc2626':'#334155'};width:14px;height:14px;display:flex;align-items:center;justify-content:center;font-size:8px;color:#fff;font-weight:bold;box-shadow:0 0 6px ${status==='safe'?'rgba(34,197,94,0.5)':status==='support'?'rgba(239,68,68,0.6)':'rgba(0,0,0,0.3)'};">人</div>`,
+    className:'', iconSize:[14,14], iconAnchor:[7,7]
+  });
+  const safetyData = [
+    // 北海道
+    { pos:[43.063,141.352], name:'工藤 拓也',   status:'safe'      },
+    { pos:[41.770,140.731], name:'佐々木 望',   status:'safe'      },
+    { pos:[42.982,144.382], name:'田村 靖子',   status:'unanswered'},
+    // 東北
+    { pos:[40.823,140.743], name:'成田 浩二',   status:'safe'      },
+    { pos:[39.719,140.104], name:'菊地 恵',     status:'support'   },
+    { pos:[38.270,140.873], name:'阿部 慎一',   status:'safe'      },
+    { pos:[37.762,140.475], name:'渡部 沙織',   status:'unanswered'},
+    // 関東
+    { pos:[36.554,139.882], name:'森田 隆',     status:'safe'      },
+    { pos:[36.373,140.470], name:'田中 健太',   status:'safe'      },
+    { pos:[36.352,140.519], name:'佐藤 一郎',   status:'support'   },
+    { pos:[35.859,140.150], name:'高野 さくら', status:'safe'      },
+    { pos:[35.690,139.694], name:'大島 健介',   status:'safe'      },
+    { pos:[35.444,139.639], name:'村山 典子',   status:'unanswered'},
+    { pos:[35.603,140.126], name:'川上 和也',   status:'safe'      },
+    // 中部
+    { pos:[37.916,139.037], name:'池田 正樹',   status:'safe'      },
+    { pos:[34.975,138.384], name:'望月 あい',   status:'support'   },
+    { pos:[35.182,136.908], name:'伊藤 博文',   status:'safe'      },
+    // 近畿
+    { pos:[35.011,135.769], name:'松田 聡子',   status:'safe'      },
+    { pos:[34.692,135.503], name:'中野 豊',     status:'safe'      },
+    { pos:[34.689,135.197], name:'原田 美奈子', status:'unanswered'},
+    { pos:[34.015,135.491], name:'岸本 直人',   status:'support'   },
+    // 中国・四国
+    { pos:[34.384,132.456], name:'竹内 千春',   status:'safe'      },
+    { pos:[33.838,132.767], name:'三宅 康介',   status:'safe'      },
+    { pos:[33.557,133.530], name:'福田 由佳',   status:'unanswered'},
+    // 九州
+    { pos:[33.591,130.402], name:'山下 裕樹',   status:'safe'      },
+    { pos:[32.801,130.708], name:'坂本 幸子',   status:'safe'      },
+    { pos:[32.751,130.719], name:'橋口 誠',     status:'support'   },
+    { pos:[31.562,130.559], name:'永田 美咲',   status:'unanswered'},
+    // 沖縄
+    { pos:[26.214,127.681], name:'仲村 渠光',   status:'support'   },
+    { pos:[26.601,128.001], name:'与那覇 彩花', status:'unanswered'},
+  ];
+  const safetyLayer = L.layerGroup();
+  safetyData.forEach(d => {
+    L.marker(d.pos, {icon: mkSafety(d.status)})
+      .bindPopup(`<div style="font-family:sans-serif"><strong>${d.name}</strong><br>ステータス: ${d.status==='safe'?'<span style="color:#22c55e">安全確認済</span>':d.status==='support'?'<span style="color:#ef4444">要支援</span>':'<span style="color:#888">未回答</span>'}</div>`)
+      .addTo(safetyLayer);
+  });
+  // 安否状況は初期非表示
+
+  // Layer toggle handlers
+  setupLayerToggle('toggle-shelter',  shelterLayer,  map);
+  setupLayerToggle('toggle-camera',   cameraLayer,   map);
+  setupLayerToggle('toggle-hazard',   hazardLayer,   map);
+  setupLayerToggle('toggle-incident', incidentLayer, map);
+  setupLayerToggle('toggle-safety',   safetyLayer,   map);
+}
+
+function setupLayerToggle(id, layer, map) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const color = el.dataset.color || '#3b82f6';
+  const chk = el.querySelector('.layer-checkbox');
+
+  el.addEventListener('click', function(e) {
+    // input要素からのバブリングによる二重発火を防ぐ
+    if (e.target === chk || e.target.tagName === 'INPUT') return;
+
+    if (map.hasLayer(layer)) {
+      // → OFF
+      map.removeLayer(layer);
+      chk.style.background = 'transparent';
+      chk.style.borderColor = color;
+      chk.style.color = 'transparent';
+      chk.textContent = '';
+      this.classList.remove('active-layer');
+    } else {
+      // → ON：background・borderColor・color を全て復元
+      map.addLayer(layer);
+      chk.style.background = color;
+      chk.style.borderColor = color;
+      chk.style.color = '#fff';
+      chk.textContent = '✓';
+      this.classList.add('active-layer');
+    }
+  });
+}
+
+function showDetail(name, color, desc, status) {
+  document.getElementById('markerDetail').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      <div style="font-size:14px;font-weight:700;color:${color}">${name}</div>
+      <div style="font-size:12px;color:#94a3b8;line-height:1.6">${desc}</div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;">
+        <span style="color:#64748b">ステータス</span>
+        <span style="color:${color};font-weight:600">${status}</span>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;">
+        <span style="color:#64748b">最終更新</span>
+        <span style="color:#06b6d4;font-family:monospace" id="detailTime">--:--</span>
+      </div>
+      <button onclick="this.textContent='✓ 確認済'" style="background:none;border:1px solid ${color};color:${color};padding:8px;cursor:pointer;font-size:12px;font-weight:700;">確認・対応する</button>
+    </div>
+  `;
+  const now = new Date();
+  const dt = document.getElementById('detailTime');
+  if (dt) dt.textContent = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+}
+</script>
+</body>
+</html>

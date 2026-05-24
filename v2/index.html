@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BTSS v2 — 防災総合支援システム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ═══ HEADER ═══ -->
+<header id="header">
+  <div class="header-logo">
+    <svg width="36" height="36" viewBox="0 0 36 36">
+      <polygon points="18,2 32,10 32,26 18,34 4,26 4,10" fill="rgba(59,130,246,0.15)" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="18" y="23" text-anchor="middle" fill="#3b82f6" font-size="12" font-weight="900" font-family="IBM Plex Mono">B</text>
+    </svg>
+    <div>
+      <div class="logo-text">BTSS</div>
+      <div class="logo-sub">防災総合支援システム v2</div>
+    </div>
+  </div>
+  <div class="header-div"></div>
+  <div class="alert-badge level-warning" id="alertBadge">
+    <div class="pulse-dot"></div>
+    <span id="alertText">読み込み中...</span>
+  </div>
+  <div class="header-meta">
+    <div class="live-badge">LIVE</div>
+    <div class="system-time" id="systemTime">--:--:--</div>
+    <div id="jmaConnectionStatus" style="font-size:11px;font-family:var(--mono);color:var(--amber);">気象庁 接続中...</div>
+    <div class="watahiki-tag">綿引無線 × BTSS</div>
+  </div>
+</header>
+
+<!-- ═══ NAV ═══ -->
+<nav id="nav">
+  <button class="nav-btn active" data-tab="dashboard">⊞ 指令センター</button>
+  <button class="nav-btn" data-tab="map">◎ 統合地図</button>
+  <button class="nav-btn" data-tab="safety">◈ 安否確認</button>
+  <button class="nav-btn" data-tab="damage">⚠ 被害情報集約</button>
+  <button class="nav-btn" data-tab="shelter">⌂ 避難所管理</button>
+</nav>
+
+<!-- ═══ MAIN ═══ -->
+<main id="main">
+
+<!-- ─── TAB 1: 指令センター ─── -->
+<div class="tab-panel active" id="tab-dashboard">
+
+  <div class="dash-alert-bar">
+    <span style="font-size:18px;">▲</span>
+    <span><strong id="dashAlertText">警戒レベル 3 発令中</strong> — 那珂川水位: 警戒水位超過 |</span>
+    <span>対象地域: 水戸市北部・那珂市・大洗町 |</span>
+    <span>発令時刻: 09:12</span>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card kpi-green">
+      <div class="kpi-label">安否確認率</div>
+      <div class="kpi-value">74<span style="font-size:20px">%</span></div>
+      <div class="kpi-sub">111/150名 回答済</div>
+      <div class="kpi-trend up">▲ 更新中</div>
+    </div>
+    <div class="kpi-card kpi-blue">
+      <div class="kpi-label">避難所開設数</div>
+      <div class="kpi-value">4<span style="font-size:20px;color:var(--text-muted)">/12</span></div>
+      <div class="kpi-sub">収容計 1,304名</div>
+      <div class="kpi-trend up">▲ +2箇所</div>
+    </div>
+    <div class="kpi-card kpi-red">
+      <div class="kpi-label">被害報告件数</div>
+      <div class="kpi-value" id="kpiDamage">89</div>
+      <div class="kpi-sub">本日累計</div>
+      <div class="kpi-trend up">▲ 増加中</div>
+    </div>
+    <div class="kpi-card kpi-amber">
+      <div class="kpi-label">対応中タスク</div>
+      <div class="kpi-value">19</div>
+      <div class="kpi-sub">未完了 8件</div>
+      <div class="kpi-trend down">▼ 解決中</div>
+    </div>
+  </div>
+
+  <div class="dash-main-grid">
+    <!-- クロノロジ -->
+    <div class="card">
+      <div class="card-title">⊟ クロノロジ — 対応タイムライン</div>
+      <ul class="chrono-list" id="chronoList"></ul>
+    </div>
+    <!-- 右カラム -->
+    <div class="dash-right">
+      <!-- 気象庁 リアルタイム -->
+      <div class="card">
+        <div class="card-title">
+          ◉ 気象庁 警報・注意報
+          <span id="jmaStatus" style="margin-left:auto;font-size:10px;font-family:var(--mono);color:var(--text-muted);">接続中...</span>
+        </div>
+        <div id="jmaPanel" style="min-height:60px;">
+          <div style="color:var(--text-muted);font-size:13px;">読み込み中...</div>
+        </div>
+      </div>
+      <!-- AI分析 -->
+      <div class="card">
+        <div class="card-title">◈ AI 状況分析</div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div style="display:inline-flex;align-items:center;gap:6px;font-size:10px;font-weight:700;color:var(--purple);background:rgba(168,85,247,0.1);border:1px solid rgba(168,85,247,0.3);padding:4px 10px;width:fit-content;">✦ Claude × 防災データ統合分析</div>
+          <div style="background:rgba(168,85,247,0.05);border:1px solid rgba(168,85,247,0.15);border-left:3px solid var(--purple);padding:12px 14px;">
+            <div style="font-size:13px;color:var(--text-1);margin-bottom:8px;">北部エリア（那珂市〜水戸市北部）で浸水リスクが急上昇。那珂川の水位上昇速度が過去データの1.4倍。<strong style="color:var(--red);">2時間以内に危険水位到達</strong>を予測。</div>
+            <div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--text-muted);font-family:var(--mono);flex-shrink:0;">信頼度</span><div style="flex:1;height:4px;background:rgba(168,85,247,0.2);"><div style="height:100%;background:var(--purple);width:87%;"></div></div><span style="font-size:11px;font-family:var(--mono);color:var(--purple);font-weight:600;">87%</span></div>
+          </div>
+          <div style="background:rgba(168,85,247,0.05);border:1px solid rgba(168,85,247,0.15);border-left:3px solid var(--purple);padding:12px 14px;">
+            <div style="font-size:13px;color:var(--text-1);margin-bottom:8px;">第3避難所（大洗町）の収容超過リスク。<strong style="color:var(--amber);">第4・第5避難所の事前開設</strong>を推奨。</div>
+            <div style="display:flex;align-items:center;gap:8px;"><span style="font-size:10px;color:var(--text-muted);font-family:var(--mono);flex-shrink:0;">信頼度</span><div style="flex:1;height:4px;background:rgba(168,85,247,0.2);"><div style="height:100%;background:var(--purple);width:74%;"></div></div><span style="font-size:11px;font-family:var(--mono);color:var(--purple);font-weight:600;">74%</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 時間別チャート -->
+  <div class="card">
+    <div class="card-title">⊞ 被害報告件数推移（時間別）</div>
+    <div class="hour-chart-area" id="hourChart"></div>
+    <div class="hour-labels" id="hourLabels"></div>
+  </div>
+
+</div>
+
+<!-- ─── TAB 2: 統合地図 ─── -->
+<div class="tab-panel" id="tab-map">
+  <div class="map-layout">
+
+    <!-- 左: レイヤー制御 -->
+    <div class="map-controls">
+      <div class="card">
+        <div class="card-title">レイヤー制御</div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <label class="layer-toggle active-layer" id="toggle-shelter" data-color="#22c55e">
+            <div class="layer-checkbox" style="border-color:#22c55e;background:#22c55e;color:#fff">✓</div>
+            <span class="layer-name">避難所</span>
+            <span class="layer-count">53件</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-camera" data-color="#3b82f6">
+            <div class="layer-checkbox" style="border-color:#3b82f6;background:#3b82f6;color:#fff">✓</div>
+            <span class="layer-name">監視カメラ</span>
+            <span class="layer-count">32件</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-hazard" data-color="#ef4444">
+            <div class="layer-checkbox" style="border-color:#ef4444;background:#ef4444;color:#fff">✓</div>
+            <span class="layer-name">危険区域</span>
+            <span class="layer-count">14区域</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-incident" data-color="#f59e0b">
+            <div class="layer-checkbox" style="border-color:#f59e0b;background:#f59e0b;color:#fff">✓</div>
+            <span class="layer-name">インシデント</span>
+            <span class="layer-count">24件</span>
+          </label>
+          <label class="layer-toggle active-layer" id="toggle-jma" data-color="#ef4444">
+            <div class="layer-checkbox" style="border-color:#ef4444;background:#ef4444;color:#fff">✓</div>
+            <span class="layer-name">気象庁警報</span>
+            <span class="layer-count" id="jmaLayerCount">—</span>
+          </label>
+          <label class="layer-toggle" id="toggle-safety" data-color="#a855f7">
+            <div class="layer-checkbox" style="border-color:#a855f7;background:transparent;color:transparent"></div>
+            <span class="layer-name">安否状況</span>
+            <span class="layer-count">150名</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- データソース凡例 -->
+      <div class="card">
+        <div class="card-title">データソース</div>
+        <div class="data-legend">
+          <div class="data-legend-row">
+            <div class="data-legend-dot" style="background:#f59e0b;"></div>
+            <span><strong style="color:#f59e0b;">★ 茨城県</strong> 実データ</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);padding-left:18px;line-height:1.7;">
+            避難所: 国土地理院<br>
+            警報: 気象庁リアルタイム
+          </div>
+          <div class="data-legend-row" style="margin-top:4px;">
+            <div class="data-legend-dot" style="background:#22c55e;"></div>
+            <span style="color:var(--text-2);">全国 モックデータ</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);padding-left:18px;line-height:1.7;">
+            デモ用フィクションデータ
+          </div>
+        </div>
+      </div>
+
+      <!-- リアルタイム連携 -->
+      <div class="card">
+        <div class="card-title">リアルタイム連携</div>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-2);">気象庁XML</span>
+            <span id="jmaMapStatus" style="color:var(--amber);font-weight:700;">接続中...</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-2);">Lアラート</span>
+            <span style="color:var(--text-muted);font-weight:700;">申請中</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-2);">衛星通信</span>
+            <span style="color:var(--green);font-weight:700;">有効</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-2);">SNS解析</span>
+            <span style="color:var(--amber);font-weight:700;">遅延あり</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--text-2)">最終更新</span>
+            <span style="color:var(--cyan);font-family:var(--mono);font-size:11px;" id="mapLastUpdate">--:--</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 地図 -->
+    <div id="mapContainer">
+      <div id="leafletMap"></div>
+      <div class="map-diff-note">
+        <strong>▶ 従来BTSSとの違い</strong><br>
+        単なる設備位置の表示を超え、<strong>気象庁リアルタイム警報・国土地理院実避難所データ・被害情報・安否状況</strong>を統合。茨城県は本チャンデータを使用。
+      </div>
+    </div>
+
+    <!-- 右サイドバー -->
+    <div class="map-sidebar">
+      <div class="card">
+        <div class="card-title">選択マーカー詳細</div>
+        <div id="markerDetail" style="font-size:13px;color:var(--text-muted);">マーカーをクリックしてください</div>
+      </div>
+      <div class="card">
+        <div class="card-title">エリア統計（茨城県）</div>
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">指定緊急避難場所</span>
+            <span style="color:var(--green);font-weight:700;font-family:var(--mono);">31箇所</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">警報発令地域</span>
+            <span style="color:var(--red);font-weight:700;font-family:var(--mono);" id="warnAreaCount">—</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">注意報発令地域</span>
+            <span style="color:var(--amber);font-weight:700;font-family:var(--mono);" id="advAreaCount">—</span>
+          </div>
+          <div style="height:1px;background:var(--border)"></div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">気象庁 最終更新</span>
+            <span style="color:var(--cyan);font-family:var(--mono);font-size:11px;" id="jmaLastUpdate">—</span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">全国統計</div>
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">危険区域内人口</span>
+            <span style="color:var(--red);font-weight:700;font-family:var(--mono);">2,847,320名</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">要配慮者</span>
+            <span style="color:var(--amber);font-weight:700;font-family:var(--mono);">412,500名</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--text-2);">浸水予測面積</span>
+            <span style="color:var(--text-1);font-weight:700;font-family:var(--mono);">8,742km²</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── TAB 3: 安否確認 ─── -->
+<div class="tab-panel" id="tab-safety">
+  <div class="safety-layout">
+    <div class="card">
+      <div class="card-title">◈ 安否確認 一斉送信</div>
+      <div class="send-form">
+        <div class="form-group">
+          <label class="form-label">対象グループ</label>
+          <select class="form-select">
+            <option>全職員 (150名)</option>
+            <option>防災対策課 (12名)</option>
+            <option>現地対応班 (18名)</option>
+            <option>管理職 (8名)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">送信チャネル</label>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer;"><input type="checkbox" checked style="accent-color:var(--blue)"> メール</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer;"><input type="checkbox" checked style="accent-color:var(--blue)"> SMS</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer;"><input type="checkbox" style="accent-color:var(--blue)"> アプリPush</label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);cursor:pointer;"><input type="checkbox" style="accent-color:var(--blue)"> IP無線</label>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">メッセージ</label>
+          <textarea class="form-textarea">【安否確認】大雨警報発令中です。あなたの安否状況を報告してください。①安全 ②軽傷 ③要支援</textarea>
+        </div>
+        <div style="background:rgba(37,99,235,0.07);border:1px solid rgba(37,99,235,0.25);border-left:3px solid var(--blue);padding:12px;font-size:12px;color:#1e3a8a;">⚡ 未回答者には30分後に自動再送信します</div>
+        <button class="btn-send" id="btnSend">◈ 一斉送信する（150名）</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">⊞ 回答状況</div>
+      <div class="donut-section">
+        <div style="position:relative;width:160px;height:160px;">
+          <div class="donut-bg">
+            <div class="donut-hole"><div class="donut-num">74%</div><div class="donut-sub">回答済</div></div>
+          </div>
+        </div>
+        <div class="legend-list">
+          <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div><span class="legend-name">安全確認済</span><span class="legend-val" style="color:var(--green)">96名</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div><span class="legend-name">要支援</span><span class="legend-val" style="color:var(--red)">15名</span></div>
+          <div class="legend-item"><div class="legend-dot" style="background:#475569"></div><span class="legend-name">未回答</span><span class="legend-val" style="color:var(--text-muted)">39名</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="countdown-bar">
+    <span class="countdown-label">次回自動更新まで</span>
+    <span class="countdown-val" id="countdown">00:47</span>
+  </div>
+  <div class="card">
+    <div class="card-title">≡ 職員安否一覧</div>
+    <table class="staff-table">
+      <thead><tr><th>氏名</th><th>部署</th><th>ステータス</th><th>回答時刻</th><th>現在地</th></tr></thead>
+      <tbody id="staffTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ─── TAB 4: 被害情報集約 ─── -->
+<div class="tab-panel" id="tab-damage">
+  <div class="damage-summary-bar">
+    <div class="dmg-stat"><span class="dmg-stat-label">本日の報告</span><span class="dmg-stat-val" style="color:var(--text-1)">89<span style="font-size:14px;color:var(--text-muted)">件</span></span></div>
+    <div style="width:1px;background:var(--border)"></div>
+    <div class="dmg-stat"><span class="dmg-stat-label">重大</span><span class="dmg-stat-val" style="color:var(--red)">11<span style="font-size:14px">件</span></span></div>
+    <div class="dmg-stat"><span class="dmg-stat-label">中程度</span><span class="dmg-stat-val" style="color:var(--amber)">38<span style="font-size:14px">件</span></span></div>
+    <div class="dmg-stat"><span class="dmg-stat-label">軽微</span><span class="dmg-stat-val" style="color:var(--green)">40<span style="font-size:14px">件</span></span></div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);">
+      <span>AI自動分類精度</span>
+      <span style="color:var(--purple);font-weight:700;font-family:var(--mono)">93.2%</span>
+    </div>
+  </div>
+  <div class="damage-layout">
+    <div class="card">
+      <div class="card-title">⊕ 被害報告 新規入力</div>
+      <div class="send-form">
+        <div class="form-group"><label class="form-label">発生場所</label><input type="text" class="form-input" placeholder="例: 水戸市南町2丁目付近"></div>
+        <div class="form-group"><label class="form-label">被害種別</label>
+          <select class="form-select"><option>浸水</option><option>建物損壊</option><option>道路損傷</option><option>ライフライン障害</option><option>土砂崩れ</option><option>その他</option></select>
+        </div>
+        <div class="form-group"><label class="form-label">深刻度</label>
+          <div class="star-rating">
+            <div class="star active" data-val="1">★</div>
+            <div class="star active" data-val="2">★</div>
+            <div class="star active" data-val="3">★</div>
+            <div class="star" data-val="4">★</div>
+            <div class="star" data-val="5">★</div>
+          </div>
+        </div>
+        <div class="form-group"><label class="form-label">写真・動画添付</label><div class="upload-area">📷 タップして撮影 または ドロップ</div></div>
+        <div class="form-group"><label class="form-label">詳細メモ</label><textarea class="form-textarea" placeholder="状況の詳細を入力..."></textarea></div>
+        <button class="btn-submit">⚠ 被害報告を送信</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">≡ 被害報告フィード（リアルタイム）</div>
+      <div class="report-feed" id="damageFeed"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── TAB 5: 避難所管理 ─── -->
+<div class="tab-panel" id="tab-shelter">
+  <div class="shelter-summary">
+    <div class="shelter-summary-item"><div class="shelter-summary-num" style="color:var(--green)">4</div><div class="shelter-summary-label">開設中</div></div>
+    <div class="shelter-summary-item"><div class="shelter-summary-num" style="color:var(--text-1)">1,304<span style="font-size:16px;color:var(--text-muted)">名</span></div><div class="shelter-summary-label">現在収容計</div></div>
+    <div class="shelter-summary-item"><div class="shelter-summary-num" style="color:var(--amber)">63<span style="font-size:16px">%</span></div><div class="shelter-summary-label">平均充足率</div></div>
+  </div>
+  <div class="shelter-grid" id="shelterGrid"></div>
+</div>
+
+</main>
+
+<!-- ═══ FOOTER ═══ -->
+<footer id="footer">
+  <span style="font-style:italic;color:var(--text-muted);">単なる地図表示を超えた、災害対応の全フェーズをカバーする統合プラットフォーム</span>
+  <div class="footer-meta">
+    <span>BTSS v2.0</span>
+    <span>茨城県: 実データ | 全国: モックデータ</span>
+    <span id="footerDate"></span>
+  </div>
+</footer>
+
+<!-- ═══ SCRIPTS ═══ -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/jma.js"></script>
+<script src="js/map.js"></script>
+<script src="js/app.js"></script>
+
+<!-- 地図タブ用の後処理 -->
+<script>
+  // JMA警報数をレイヤーラベルとサイドバーに反映
+  document.addEventListener('btssJmaLoaded', e => {
+    const w = e.detail;
+    const heavy = w.filter(x => x.level === 'emergency').length;
+    const light = w.filter(x => x.level === 'warning').length;
+    const lc = document.getElementById('jmaLayerCount');
+    if (lc) lc.textContent = (heavy + light) > 0 ? `${heavy + light}件` : '0件';
+    const wc = document.getElementById('warnAreaCount');
+    if (wc) wc.textContent = heavy > 0 ? `${heavy}地域` : '0地域';
+    const ac = document.getElementById('advAreaCount');
+    if (ac) ac.textContent = light > 0 ? `${light}地域` : '0地域';
+    const ms = document.getElementById('jmaMapStatus');
+    if (ms) { ms.textContent = '接続中'; ms.style.color = 'var(--green)'; }
+  });
+</script>
+</body>
+</html>
